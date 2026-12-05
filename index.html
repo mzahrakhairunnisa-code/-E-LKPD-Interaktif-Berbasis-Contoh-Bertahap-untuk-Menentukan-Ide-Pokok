@@ -1,0 +1,351 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Award, BarChart3, BookOpen, Check, ChevronRight, Clock, Download, Eye, EyeOff, Flag, Home, Lock, Medal, Search, Sparkles, Target, Trash2, Trophy, User, X } from "lucide-react";
+
+type View = "home" | "dashboard" | "tujuan" | "materi" | "contoh" | "latihan" | "hasil" | "admin";
+type Student = { name: string; kelas: string; absen: string; school: string };
+type ScoreValue = { name: string; kelas: string; absen: string; school: string; score: number; correct: number; total: number; dateISO: string; dateLabel: string };
+type ScoreRecord = { id: string; value: ScoreValue };
+
+const QUESTIONS = [
+  { theme: "🌳 Lingkungan", paragraph: "Hutan adalah paru-paru dunia. Pohon-pohon di hutan menghasilkan oksigen yang kita hirup setiap hari. Selain itu, hutan menjadi rumah bagi banyak hewan. Oleh karena itu, kita harus menjaga hutan agar tetap lestari.", options: ["Pohon menghasilkan oksigen", "Hutan adalah paru-paru dunia", "Hutan rumah bagi hewan", "Kita harus menanam pohon"], answer: 1 },
+  { theme: "🤝 Gotong Royong", paragraph: "Warga Desa Sukamaju bekerja sama membersihkan selokan pada Minggu pagi. Ada yang menyapu, ada yang mengangkut sampah, dan ada yang menanam bunga di tepi jalan. Pekerjaan yang berat menjadi ringan karena dilakukan bersama-sama.", options: ["Warga menanam bunga", "Gotong royong membuat pekerjaan berat menjadi ringan", "Warga membersihkan selokan", "Selokan harus dibersihkan"], answer: 1 },
+  { theme: "💪 Kesehatan", paragraph: "Olahraga teratur membuat tubuh sehat dan kuat. Saat berolahraga, otot menjadi lebih kuat dan jantung bekerja lebih baik. Anak yang rajin berolahraga juga lebih bersemangat belajar di sekolah.", options: ["Jantung bekerja lebih baik", "Olahraga teratur membuat tubuh sehat dan kuat", "Anak rajin berolahraga", "Otot menjadi lebih kuat"], answer: 1 },
+  { theme: "💻 Teknologi", paragraph: "Internet membantu siswa belajar dari rumah. Melalui internet, siswa dapat membaca buku digital, menonton video pembelajaran, dan bertanya kepada guru. Namun, internet harus digunakan dengan bijak dan dalam waktu yang cukup.", options: ["Internet membantu siswa belajar dari rumah", "Siswa dapat membaca buku digital", "Guru menjawab pertanyaan", "Internet harus digunakan dengan bijak"], answer: 0 },
+  { theme: "🐱 Hewan", paragraph: "Kucing adalah hewan peliharaan yang lucu dan setia. Kucing suka bermain dan membersihkan bulunya sendiri. Kucing juga pandai menangkap tikus sehingga rumah menjadi bersih.", options: ["Kucing suka bermain", "Kucing pandai menangkap tikus", "Kucing adalah hewan peliharaan yang lucu dan setia", "Bulu kucing bersih"], answer: 2 },
+  { theme: "🌱 Tumbuhan", paragraph: "Tumbuhan membutuhkan cahaya matahari untuk tumbuh. Melalui cahaya matahari, tumbuhan membuat makanannya sendiri. Proses ini disebut fotosintesis. Tanpa cahaya matahari, tumbuhan akan layu dan mati.", options: ["Tumbuhan membuat makanan sendiri", "Cahaya matahari penting bagi pertumbuhan tumbuhan", "Proses fotosintesis", "Tumbuhan akan layu"], answer: 1 },
+  { theme: "📚 Membaca", paragraph: "Membaca membuka jendela dunia. Dari buku, kita dapat mengenal negara lain, tokoh hebat, dan ilmu baru. Anak yang gemar membaca akan memiliki banyak kosakata dan mudah memahami pelajaran.", options: ["Buku berisi ilmu baru", "Membaca membuka jendela dunia", "Anak gemar membaca", "Kosakata menjadi banyak"], answer: 1 },
+  { theme: "🚲 Keselamatan", paragraph: "Saat bersepeda, kita wajib memakai helm. Helm melindungi kepala jika kita terjatuh. Selain itu, kita harus bersepeda di jalur yang aman dan mematuhi rambu lalu lintas.", options: ["Kita harus memakai helm saat bersepeda", "Helm melindungi kepala", "Bersepeda di jalur aman", "Rambu lalu lintas harus dipatuhi"], answer: 0 },
+  { theme: "🥦 Makanan Sehat", paragraph: "Sayur dan buah sangat baik untuk tubuh kita. Sayur mengandung vitamin yang membuat tubuh kuat. Buah membuat kulit sehat dan tubuh tidak mudah sakit. Karena itu, kita perlu makan sayur dan buah setiap hari.", options: ["Buah membuat kulit sehat", "Sayur mengandung vitamin", "Sayur dan buah sangat baik untuk tubuh", "Kita harus makan setiap hari"], answer: 2 },
+  { theme: "🏫 Sekolah", paragraph: "Sekolahku bersih dan nyaman. Setiap pagi, siswa piket menyapu kelas dan menyiram tanaman. Halaman sekolah ditanami bunga warna-warni. Lingkungan yang bersih membuat belajar menjadi menyenangkan.", options: ["Siswa piket menyapu kelas", "Sekolahku bersih dan nyaman", "Halaman ditanami bunga", "Belajar menjadi menyenangkan"], answer: 1 },
+];
+const LETTERS = ["A", "B", "C", "D"];
+
+async function api(action: string, args: Record<string, unknown>) {
+  const res = await fetch("actions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, args }) });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json?.error) throw new Error(json?.error || `Gagal memuat data (${res.status})`);
+  return json.data;
+}
+
+export default function App() {
+  const [view, setView] = useState<View>("home");
+  const [student, setStudent] = useState<Student>({ name: "", kelas: "V-A", absen: "", school: "" });
+  const [started, setStarted] = useState(false);
+  const [nameError, setNameError] = useState("");
+  const [level, setLevel] = useState(1);
+  const [showLevelAnswer, setShowLevelAnswer] = useState(false);
+  const [level2Choice, setLevel2Choice] = useState<number | null>(null);
+  const [level3Choice, setLevel3Choice] = useState<number | null>(null);
+  const [answers, setAnswers] = useState<(number | null)[]>(Array(10).fill(null));
+  const [marked, setMarked] = useState<boolean[]>(Array(10).fill(false));
+  const [current, setCurrent] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(900);
+  const [timerOn, setTimerOn] = useState(true);
+  const [finished, setFinished] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+  const [showReview, setShowReview] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState("");
+  const [pinVisible, setPinVisible] = useState(false);
+  const [records, setRecords] = useState<ScoreRecord[]>([]);
+  const [adminLoading, setAdminLoading] = useState(false);
+  const [adminError, setAdminError] = useState("");
+  const [search, setSearch] = useState("");
+  const [filterKelas, setFilterKelas] = useState("Semua");
+  const [sortBy, setSortBy] = useState<"score" | "newest" | "name">("score");
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [deleteAll, setDeleteAll] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [levelsDone, setLevelsDone] = useState<number[]>([]);
+  const timerRef = useRef<number | null>(null);
+
+  const score = useMemo(() => answers.reduce((sum, a, i) => sum + (a === QUESTIONS[i].answer ? 1 : 0), 0), [answers]);
+  const finalScore = Math.round((score / 10) * 100);
+  const filtered = useMemo(() => {
+    let list = records.filter(r => (!search || r.value.name.toLowerCase().includes(search.toLowerCase())) && (filterKelas === "Semua" || r.value.kelas === filterKelas));
+    if (sortBy === "score") list.sort((a, b) => b.value.score - a.value.score);
+    if (sortBy === "newest") list.sort((a, b) => b.value.dateISO.localeCompare(a.value.dateISO));
+    if (sortBy === "name") list.sort((a, b) => a.value.name.localeCompare(b.value.name));
+    return list;
+  }, [records, search, filterKelas, sortBy]);
+  const stats = useMemo(() => {
+    if (!records.length) return { avg: 0, max: 0, min: 0, count: 0 };
+    const vals = records.map(r => r.value.score);
+    return { avg: Math.round(vals.reduce((a, b) => a + b, 0) / vals.length), max: Math.max(...vals), min: Math.min(...vals), count: records.length };
+  }, [records]);
+
+  useEffect(() => {
+    if (!timerOn || !started || view !== "latihan" || finished) return;
+    timerRef.current = window.setInterval(() => setSecondsLeft(s => {
+      if (s <= 1) { window.clearInterval(timerRef.current!); return 0; }
+      return s - 1;
+    }), 1000);
+    return () => { if (timerRef.current) window.clearInterval(timerRef.current); };
+  }, [timerOn, started, view, finished]);
+  useEffect(() => { if (secondsLeft === 0 && view === "latihan" && !finished) finishQuiz(); }, [secondsLeft]);
+
+  function go(v: View) { setView(v); window.scrollTo({ top: 0, behavior: "smooth" }); }
+  function startLearning(e: React.FormEvent) {
+    e.preventDefault();
+    if (!student.name.trim()) { setNameError("Nama lengkap wajib diisi ya!"); return; }
+    setNameError(""); setStarted(true); go("dashboard");
+  }
+  function completeLevel(n: number) { if (!levelsDone.includes(n)) setLevelsDone([...levelsDone, n]); }
+  function chooseAnswer(i: number) {
+    const next = [...answers]; next[current] = i; setAnswers(next);
+  }
+  async function finishQuiz() {
+    setFinished(true); go("hasil"); setSaveMessage("");
+    const value: ScoreValue = { name: student.name, kelas: student.kelas, absen: student.absen, school: student.school, score: Math.round((answers.reduce((s, a, i) => s + (a === QUESTIONS[i].answer ? 1 : 0), 0) / 10) * 100), correct: answers.reduce((s, a, i) => s + (a === QUESTIONS[i].answer ? 1 : 0), 0), total: 10, dateISO: new Date().toISOString(), dateLabel: new Date().toLocaleString("id-ID", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }) };
+    setSaving(true);
+    try {
+      const created = await api("records.create", { collection: "student_scores", value, idempotency_key: `score-${student.name}-${student.kelas}-${value.dateISO}` });
+      setSaveMessage("Nilai tersimpan di menu Admin. Hebat!");
+      setRecords(prev => [{ id: created.id, value }, ...prev]);
+    } catch (err) { setSaveMessage("Nilai belum tersimpan. Coba buka menu Admin untuk memuat ulang."); }
+    setSaving(false);
+  }
+  function resetQuiz() { setAnswers(Array(10).fill(null)); setMarked(Array(10).fill(false)); setCurrent(0); setSecondsLeft(900); setFinished(false); setShowReview(false); }
+  async function loadAdmin() {
+    setAdminLoading(true); setAdminError("");
+    try { const data = await api("records.list", { collection: "student_scores" }); setRecords((data.records || []).map((r: any) => ({ id: r.id, value: r.value }))); }
+    catch (e) { setAdminError(e instanceof Error ? e.message : "Data belum bisa dimuat."); }
+    setAdminLoading(false);
+  }
+  function checkPin() {
+    if (pin === "1234") { setPinError(""); setPin(""); setAdminOpen(false); go("admin"); loadAdmin(); }
+    else setPinError("PIN belum tepat. Coba lagi ya!");
+  }
+  async function removeOne(id: string) {
+    setDeleting(true);
+    try { await api("records.delete", { collection: "student_scores", id }); setRecords(records.filter(r => r.id !== id)); setDeleteId(null); }
+    catch (e) { setAdminError("Data belum bisa dihapus."); }
+    setDeleting(false);
+  }
+  async function removeAll() {
+    setDeleting(true);
+    try { for (const r of records) await api("records.delete", { collection: "student_scores", id: r.id }); setRecords([]); setDeleteAll(false); }
+    catch (e) { setAdminError("Sebagian data belum bisa dihapus."); }
+    setDeleting(false);
+  }
+  function exportCSV() {
+    const rows = [["Nama", "Kelas", "Nomor Absen", "Sekolah", "Skor", "Benar", "Tanggal"], ...filtered.map(r => [r.value.name, r.value.kelas, r.value.absen, r.value.school, r.value.score, r.value.correct, r.value.dateLabel])];
+    const csv = rows.map(r => r.map(c => `"${String(c).replaceAll('"', '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a"); a.href = url; a.download = "nilai-ide-pokok-kelas-v.csv"; a.click(); URL.revokeObjectURL(url);
+  }
+  const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0"); const ss = String(secondsLeft % 60).padStart(2, "0");
+
+  return (
+    <div data-safe-area-inset-root style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)" }} className="min-h-[100dvh] bg-[var(--paper)] overflow-x-clip">
+      <header data-safe-area-sticky-top style={{ top: "var(--safe-area-inset-top)" }} className="sticky z-40 bg-[#2563eb] text-white shadow-lg">
+        <div className="mx-auto max-w-6xl px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
+          <button onClick={() => go(started ? "dashboard" : "home")} className="flex items-center gap-2 text-left min-w-0">
+            <span className="text-3xl sm:text-4xl">📚</span>
+            <span className="leading-tight min-w-0"><span className="display block text-lg sm:text-2xl font-extrabold tracking-tight truncate">E-LKPD Interaktif</span><span className="block text-[11px] sm:text-xs text-yellow-200 font-bold">Menentukan Ide Pokok • Kelas V SD</span></span>
+          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {started && <span className="hidden md:flex items-center gap-2 bg-white/15 rounded-full px-3 py-2 text-sm font-bold max-w-[220px]"><User size={16} /><span className="truncate">{student.name}</span></span>}
+            <button onClick={() => setAdminOpen(true)} className="flex items-center gap-1 bg-[#facc15] text-[#172554] px-3 sm:px-4 py-2 rounded-full font-extrabold text-sm shadow btn-press"><Lock size={15} /> Admin</button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-3 sm:px-6 pb-16">
+        {view === "home" && (
+          <section className="pt-5 sm:pt-8 anim-pop">
+            <div className="grid lg:grid-cols-[1.05fr_.95fr] gap-5 items-start">
+              <div>
+                <div className="bg-white rounded-[28px] border-4 border-[#facc15] p-5 sm:p-8 card-shadow relative">
+                  <div className="float-right text-5xl opacity-30 rotate-12">⭐</div>
+                  <div className="flex gap-2 mb-4"><span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-xs font-extrabold">✨ BELAJAR SERU</span><span className="bg-orange-100 text-orange-700 px-3 py-1 rounded-full text-xs font-extrabold">📖 BAHASA INDONESIA</span></div>
+                  <h1 className="text-[clamp(2.1rem,6vw,4rem)] leading-[0.98] font-extrabold text-[#172554]">Yuk, Temukan<br /><span className="text-[#2563eb]">Ide Pokok</span><br />dengan Mudah!</h1>
+                  <div className="mt-4 inline-flex items-center gap-2 bg-gradient-to-r from-[#fef08a] to-[#fed7aa] border-2 border-[#fb923c] rounded-full px-4 py-2 shadow-sm"><span className="text-xl">✨</span><p className="text-sm sm:text-base font-extrabold text-[#172554] [overflow-wrap:anywhere]">Disusun oleh: <span className="text-[#ea580c]">Mutiara Zahra Kharunnisa</span></p></div>
+                  <p className="mt-4 text-base sm:text-xl text-slate-600 font-bold leading-relaxed">Belajar langkah demi langkah, bermain contoh soal, lalu buktikan kemampuanmu lewat latihan 10 soal.</p>
+                  <div className="grid grid-cols-3 gap-2 mt-6 text-center">
+                    {[{ n: "3", t: "Tahap Contoh" }, { n: "10", t: "Soal Latihan" }, { n: "15", t: "Menit Seru" }].map(x => <div key={x.t} className="bg-[#fff8e7] rounded-2xl py-3 px-1 border-2 border-yellow-200"><div className="display text-2xl sm:text-3xl font-extrabold text-orange-600">{x.n}</div><div className="text-[11px] sm:text-xs font-extrabold text-slate-600">{x.t}</div></div>)}
+                  </div>
+                  <div className="mt-5 flex flex-wrap gap-2 text-2xl"><span className="floaty">📖</span><span className="floaty" style={{ animationDelay: ".4s" }}>✏️</span><span className="floaty" style={{ animationDelay: ".8s" }}>🌟</span><span className="floaty" style={{ animationDelay: "1.2s" }}>🦋</span><span className="floaty" style={{ animationDelay: "1.6s" }}>🌈</span></div>
+                </div>
+                <div className="mt-4 grid sm:grid-cols-3 gap-3">
+                  {[{ e: "🎯", t: "Tujuan Jelas" }, { e: "🧩", t: "Contoh Bertahap" }, { e: "🏆", t: "Nilai Langsung" }].map(x => <div key={x.t} className="bg-white rounded-2xl p-3 flex items-center gap-3 border-2 border-blue-100"><span className="text-3xl">{x.e}</span><b className="text-sm sm:text-base">{x.t}</b></div>)}
+                </div>
+              </div>
+
+              <form onSubmit={startLearning} className="bg-white rounded-[28px] p-5 sm:p-7 border-4 border-[#fb923c] card-shadow">
+                <div className="flex items-center gap-3"><span className="w-12 h-12 rounded-2xl bg-[#facc15] grid place-items-center text-3xl">👋</span><div><h2 className="text-2xl font-extrabold leading-none">Halo, Siswa Hebat!</h2><p className="font-bold text-slate-500 mt-1">Isi identitasmu dulu, yuk.</p></div></div>
+                <label className="block mt-6 font-extrabold">Nama Lengkap <span className="text-red-500">*</span></label>
+                <input value={student.name} onChange={e => setStudent({ ...student, name: e.target.value })} placeholder="Contoh: Aisyah Putri" className="mt-1 w-full border-[3px] border-blue-100 rounded-2xl px-4 py-3 text-base font-bold [overflow-wrap:anywhere]" />
+                {nameError && <p className="text-red-600 font-bold mt-2 text-sm">{nameError}</p>}
+                <div className="grid grid-cols-2 gap-3 mt-4">
+                  <div><label className="font-extrabold">Kelas</label><select value={student.kelas} onChange={e => setStudent({ ...student, kelas: e.target.value })} className="mt-1 w-full border-[3px] border-blue-100 rounded-2xl px-3 py-3 font-bold bg-white"><option>V-A</option><option>V-B</option><option>V-C</option><option>V-D</option><option>Lainnya</option></select></div>
+                  <div><label className="font-extrabold">Nomor Absen</label><input value={student.absen} onChange={e => setStudent({ ...student, absen: e.target.value })} inputMode="numeric" placeholder="Misal 12" className="mt-1 w-full border-[3px] border-blue-100 rounded-2xl px-3 py-3 font-bold" /></div>
+                </div>
+                <label className="block mt-4 font-extrabold">Nama Sekolah</label>
+                <input value={student.school} onChange={e => setStudent({ ...student, school: e.target.value })} placeholder="SD Negeri ..." className="mt-1 w-full border-[3px] border-blue-100 rounded-2xl px-4 py-3 font-bold [overflow-wrap:anywhere]" />
+                <button className="mt-6 w-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded-2xl py-4 text-lg font-extrabold shadow-[0_6px_0_#1d4ed8] btn-press flex items-center justify-center gap-2">Mulai Belajar <ArrowRight /></button>
+                <p className="text-center text-xs font-bold text-slate-500 mt-3">Nama akan tampil di dashboard dan nilai latihan.</p>
+              </form>
+            </div>
+          </section>
+        )}
+
+        {view === "dashboard" && (
+          <section className="pt-6 anim-pop">
+            <div className="mb-4 flex flex-wrap items-center gap-2 bg-white border-2 border-yellow-200 rounded-full px-4 py-2 shadow-sm"><span className="text-lg">✨</span><p className="text-sm sm:text-base font-extrabold text-[#172554] [overflow-wrap:anywhere]">Disusun oleh: <span className="text-[#ea580c]">Mutiara Zahra Kharunnisa</span></p><span className="hidden sm:inline text-slate-300">•</span><span className="text-xs sm:text-sm font-bold text-slate-500">Peneliti E-LKPD Interaktif Berbasis Contoh Bertahap</span></div>
+            <div className="bg-[#2563eb] text-white rounded-[28px] p-5 sm:p-7 relative overflow-hidden">
+              <span className="absolute right-4 top-2 text-6xl sm:text-8xl opacity-25">🚀</span>
+              <p className="font-extrabold text-yellow-300">Selamat datang,</p>
+              <h1 className="text-[clamp(1.8rem,5vw,3rem)] leading-tight font-extrabold [overflow-wrap:anywhere]">{student.name} 👋</h1>
+              <p className="font-bold text-blue-100 mt-1">Kelas {student.kelas} {student.absen ? `• Absen ${student.absen}` : ""} {student.school ? `• ${student.school}` : ""}</p>
+              <div className="mt-5 max-w-md"><div className="flex justify-between text-xs font-extrabold mb-1"><span>Perjalanan Belajar</span><span>{levelsDone.length} dari 3 contoh selesai</span></div><div className="h-3 bg-white/25 rounded-full overflow-hidden"><div className="h-full bg-[#facc15] rounded-full transition-all" style={{ width: `${levelsDone.length / 3 * 100}%` }} /></div></div>
+              <button onClick={() => go("contoh")} className="mt-5 bg-[#facc15] text-[#172554] px-5 py-3 rounded-full font-extrabold btn-press">Lanjut ke Contoh Bertahap →</button>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-5">
+              {[
+                { v: "tujuan" as View, e: "🎯", t: "Tujuan Pembelajaran", d: "Tahu apa yang akan kamu kuasai hari ini.", c: "bg-blue-500" },
+                { v: "materi" as View, e: "📖", t: "Materi Pembelajaran", d: "Kenali ide pokok, ciri, letak, dan tipsnya.", c: "bg-orange-500" },
+                { v: "contoh" as View, e: "🧩", t: "Contoh Bertahap", d: "3 tahap dari contoh sampai bisa sendiri.", c: "bg-emerald-500" },
+                { v: "latihan" as View, e: "✏️", t: "Latihan Soal", d: "10 soal seru dengan waktu 15 menit.", c: "bg-pink-500" },
+                { v: "hasil" as View, e: "🏆", t: "Nilai Saya", d: "Lihat hasil latihan dan pembahasannya.", c: "bg-violet-500" },
+                { v: "admin" as View, e: "👩‍🏫", t: "Nilai Kelas", d: "Untuk guru: buka lewat tombol Admin di atas.", c: "bg-amber-500" },
+              ].map(card => <button key={card.t} onClick={() => card.v === "admin" ? setAdminOpen(true) : card.v === "latihan" ? (resetQuiz(), go("latihan")) : go(card.v)} className="bg-white rounded-[24px] p-5 text-left border-2 border-slate-100 shadow-sm hover:-translate-y-1 transition btn-press"><span className={`inline-grid place-items-center w-14 h-14 rounded-2xl text-3xl text-white ${card.c}`}>{card.e}</span><h2 className="text-xl font-extrabold mt-3">{card.t}</h2><p className="text-slate-500 font-bold">{card.d}</p><span className="inline-flex items-center gap-1 text-blue-600 font-extrabold mt-3">Buka <ChevronRight size={18} /></span></button>)}
+            </div>
+          </section>
+        )}
+
+        {view !== "home" && view !== "dashboard" && (
+          <button onClick={() => go("dashboard")} className="mt-5 inline-flex items-center gap-2 bg-white border-2 border-blue-100 px-4 py-2 rounded-full font-extrabold text-blue-700 btn-press"><Home size={17} /> Kembali ke Beranda</button>
+        )}
+
+        {view === "tujuan" && (
+          <section className="pt-4 anim-pop">
+            <h1 className="text-[clamp(1.8rem,5vw,2.8rem)] font-extrabold">🎯 Tujuan Pembelajaran</h1>
+            <p className="font-bold text-slate-500 text-lg">Setelah belajar, kamu akan bisa...</p>
+            <div className="grid md:grid-cols-2 gap-4 mt-5">
+              {[
+                ["1", "🔍", "Menentukan ide pokok paragraf", "Kamu bisa menemukan gagasan paling penting dalam sebuah paragraf."],
+                ["2", "⚖️", "Membedakan ide pokok dan kalimat penjelas", "Kamu tahu mana gagasan utama dan mana kalimat yang menjelaskannya."],
+                ["3", "🗣️", "Menyimpulkan dengan kalimat sendiri", "Kamu bisa menyampaikan ide pokok memakai bahasamu sendiri."],
+                ["4", "🧠", "Menjawab soal dengan percaya diri", "Kamu bisa memilih jawaban yang paling tepat dan menjelaskan alasannya."],
+              ].map(([n, e, t, d]) => <article key={n} className="bg-white rounded-[24px] p-5 border-2 border-yellow-200 flex gap-4"><span className="text-4xl">{e}</span><div><div className="flex items-center gap-2"><span className="bg-green-100 text-green-700 w-7 h-7 grid place-items-center rounded-full"><Check size={18} /></span><h2 className="text-lg font-extrabold">{t}</h2></div><p className="text-slate-600 font-bold mt-2">{d}</p></div></article>)}
+            </div>
+            <div className="bg-[#fef08a] rounded-[24px] p-5 mt-4 font-extrabold text-center text-lg">✨ Ingat: Ide pokok itu seperti judul kecil di dalam paragraf!</div>
+            <button onClick={() => go("materi")} className="mt-5 bg-[#2563eb] text-white px-6 py-3 rounded-full font-extrabold btn-press">Ke Materi →</button>
+          </section>
+        )}
+
+        {view === "materi" && (
+          <section className="pt-4 anim-pop">
+            <h1 className="text-[clamp(1.8rem,5vw,2.8rem)] font-extrabold">📖 Materi Pembelajaran</h1>
+            <div className="bg-white rounded-[24px] p-5 sm:p-7 mt-5 border-2 border-blue-100">
+              <h2 className="text-2xl font-extrabold text-blue-700">Apa itu ide pokok?</h2>
+              <p className="text-lg font-bold text-slate-600 leading-relaxed mt-2">Ide pokok adalah gagasan paling penting yang dibicarakan dalam sebuah paragraf. Semua kalimat lain dalam paragraf menjelaskan ide pokok itu.</p>
+              <div className="grid md:grid-cols-3 gap-3 mt-5">
+                {[{ t: "💡 Umum", d: "Berlaku untuk seluruh paragraf, bukan hanya satu kalimat." }, { t: "🎯 Jelas", d: "Mudah dipahami dan bisa disampaikan dengan kalimat singkat." }, { t: "🧩 Pokok", d: "Menjadi pusat cerita atau penjelasan paragraf." }].map(x => <div key={x.t} className="bg-[#fff8e7] rounded-2xl p-4 border-2 border-yellow-200"><b>{x.t}</b><p className="text-slate-600 font-bold mt-1">{x.d}</p></div>)}
+              </div>
+            </div>
+            <div className="grid md:grid-cols-2 gap-4 mt-4">
+              <div className="bg-white rounded-[24px] p-5 border-2 border-orange-100"><h2 className="text-xl font-extrabold">📍 Letak Ide Pokok</h2><ul className="mt-3 space-y-2 font-bold text-slate-600"><li><b className="text-orange-600">Awal:</b> di kalimat pertama (deduktif).</li><li><b className="text-orange-600">Akhir:</b> di kalimat terakhir (induktif).</li><li><b className="text-orange-600">Tengah:</b> tersembunyi di antara kalimat penjelas.</li><li><b className="text-orange-600">Tersirat:</b> tidak tertulis langsung, harus disimpulkan.</li></ul></div>
+              <div className="bg-white rounded-[24px] p-5 border-2 border-blue-100"><h2 className="text-xl font-extrabold">🔎 Bedakan Yuk!</h2><div className="mt-3 space-y-3 font-bold"><p><span className="bg-blue-100 px-2 py-1 rounded">Ide pokok</span> = gagasan utama paragraf.</p><p><span className="bg-yellow-100 px-2 py-1 rounded">Kalimat utama</span> = kalimat yang memuat ide pokok.</p><p><span className="bg-orange-100 px-2 py-1 rounded">Kalimat penjelas</span> = kalimat yang menjelaskan ide pokok.</p></div></div>
+            </div>
+            <div className="bg-[#2563eb] text-white rounded-[24px] p-5 sm:p-6 mt-4"><h2 className="text-2xl font-extrabold">🪜 Tips 3 Langkah</h2><ol className="grid md:grid-cols-3 gap-3 mt-4 font-bold"><li className="bg-white/15 rounded-2xl p-4"><b>1. Baca</b><p>Baca paragraf sampai selesai dan pahami ceritanya.</p></li><li className="bg-white/15 rounded-2xl p-4"><b>2. Tanya</b><p>Paragraf ini sebenarnya membahas apa?</p></li><li className="bg-white/15 rounded-2xl p-4"><b>3. Pilih</b><p>Pilih jawaban yang mencakup seluruh paragraf.</p></li></ol></div>
+            <div className="bg-white rounded-[24px] p-5 mt-4 border-2 border-yellow-200"><p className="font-extrabold text-orange-600">CONTOH PARAGRAF</p><p className="text-lg font-bold mt-2 leading-relaxed">Bersepeda membuat tubuh sehat. Saat bersepeda, kaki bergerak aktif dan jantung bekerja lebih baik. Bersepeda juga membuat kita gembira karena bisa melihat pemandangan.</p><p className="mt-3 font-extrabold">Ide pokok: <span className="text-blue-700">Bersepeda membuat tubuh sehat.</span></p></div>
+            <button onClick={() => go("contoh")} className="mt-5 bg-[#fb923c] text-white px-6 py-3 rounded-full font-extrabold btn-press">Coba Contoh Bertahap →</button>
+          </section>
+        )}
+
+        {view === "contoh" && (
+          <section className="pt-4 anim-pop">
+            <h1 className="text-[clamp(1.8rem,5vw,2.8rem)] font-extrabold">🧩 Contoh Bertahap</h1>
+            <div className="mt-4 bg-white rounded-full p-2 flex gap-1 sm:gap-2">
+              {[1, 2, 3].map(n => <button key={n} onClick={() => { setLevel(n); setShowLevelAnswer(false); }} className={`flex-1 rounded-full py-2.5 font-extrabold text-xs sm:text-base ${level === n ? "bg-[#2563eb] text-white" : "bg-slate-100"}`}>Tahap {n} {levelsDone.includes(n) ? "✓" : ""}</button>)}
+            </div>
+            <div className="mt-3"><div className="flex justify-between text-sm font-extrabold"><span>Tahap {level} dari 3</span><span>{Math.round(level / 3 * 100)}%</span></div><div className="h-3 bg-slate-200 rounded-full overflow-hidden mt-1"><div className="h-full bg-gradient-to-r from-[#2563eb] to-[#fb923c] transition-all" style={{ width: `${level / 3 * 100}%` }} /></div></div>
+
+            {level === 1 && <div className="bg-white rounded-[24px] p-5 sm:p-7 mt-4 border-2 border-blue-100">
+              <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-xs font-extrabold">LEVEL 1 • LIHAT CONTOH</span><h2 className="text-2xl font-extrabold mt-3">Temukan kalimat utama</h2>
+              <p className="mt-4 text-lg leading-relaxed font-bold"><mark className="bg-[#facc15] px-2 py-1 rounded">Kebun sekolah kami sangat indah.</mark> Ada bunga mawar, melati, dan matahari. Siswa menyiram tanaman setiap pagi. Kupu-kupu pun beterbangan di antara bunga.</p>
+              <div className="grid sm:grid-cols-3 gap-3 mt-5">{["1. Baca seluruh paragraf.", "2. Cari kalimat yang dibahas kalimat lain.", "3. Kalimat pertama itulah ide pokok."].map(s => <div key={s} className="bg-[#fff8e7] border border-yellow-300 rounded-2xl p-3 font-bold">{s}</div>)}</div>
+              {!showLevelAnswer ? <button onClick={() => { setShowLevelAnswer(true); completeLevel(1); }} className="mt-5 bg-[#facc15] px-5 py-3 rounded-full font-extrabold btn-press">Lihat Pembahasan 💡</button> : <div className="mt-5 bg-green-50 border-2 border-green-200 rounded-2xl p-4"><p className="font-extrabold text-green-700">✅ Ide pokok: Kebun sekolah kami sangat indah.</p><p className="font-bold text-slate-600 mt-1">Kalimat lain menjelaskan bunga, perawatan, dan kupu-kupu yang ada di kebun itu.</p></div>}
+            </div>}
+
+            {level === 2 && <div className="bg-white rounded-[24px] p-5 sm:p-7 mt-4 border-2 border-orange-100">
+              <span className="bg-orange-100 text-orange-800 px-3 py-1 rounded-full text-xs font-extrabold">LEVEL 2 • MEMBANDINGKAN</span><h2 className="text-2xl font-extrabold mt-3">Paragraf mana yang ide pokoknya sama?</h2>
+              <div className="grid md:grid-cols-2 gap-4 mt-4">
+                <div className="bg-blue-50 rounded-2xl p-4"><b>Paragraf A</b><p className="font-bold text-slate-600 mt-2">Menabung itu penting. Uang tabungan bisa dipakai saat kita butuh. Menabung juga melatih kita hidup hemat.</p></div>
+                <div className="bg-orange-50 rounded-2xl p-4"><b>Paragraf B</b><p className="font-bold text-slate-600 mt-2">Jajan membuat uang cepat habis. Banyak anak membeli mainan setiap hari. Akhirnya, mereka tidak punya uang saat perlu.</p></div>
+              </div>
+              <p className="font-extrabold mt-5">Mana pernyataan yang paling tepat?</p>
+              <div className="grid gap-2 mt-2">{["Paragraf A tentang pentingnya menabung, sedangkan Paragraf B tentang akibat boros.", "Kedua paragraf sama-sama membahas cara membeli mainan.", "Paragraf A dan B sama-sama membahas menabung."].map((o, i) => <button key={o} onClick={() => { setLevel2Choice(i); if (i === 0) completeLevel(2); }} className={`text-left p-4 rounded-2xl border-[3px] font-bold ${level2Choice === i ? (i === 0 ? "border-green-500 bg-green-50" : "border-red-400 bg-red-50") : "border-slate-200 bg-white"}`}>{LETTERS[i]}. {o}</button>)}</div>
+              {level2Choice !== null && <div className={`mt-4 p-4 rounded-2xl font-bold ${level2Choice === 0 ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"}`}>{level2Choice === 0 ? "🎉 Tepat! Membandingkan membantu kita melihat perbedaan gagasan utama." : "Belum tepat. Perhatikan: Paragraf A berisi ajakan menabung, Paragraf B berisi akibat boros."}</div>}
+            </div>}
+
+            {level === 3 && <div className="bg-white rounded-[24px] p-5 sm:p-7 mt-4 border-2 border-pink-100">
+              <span className="bg-pink-100 text-pink-800 px-3 py-1 rounded-full text-xs font-extrabold">LEVEL 3 • COBA SENDIRI</span><h2 className="text-2xl font-extrabold mt-3">Pilih ide pokok yang benar!</h2>
+              <p className="mt-4 text-lg font-bold leading-relaxed bg-[#fff8e7] rounded-2xl p-4">Air adalah kebutuhan penting bagi manusia. Kita memakai air untuk minum, mandi, dan memasak. Tumbuhan dan hewan juga membutuhkan air untuk hidup.</p>
+              <div className="grid gap-2 mt-4">{["Air untuk mandi dan memasak.", "Air adalah kebutuhan penting bagi manusia.", "Tumbuhan membutuhkan air.", "Manusia minum air setiap hari."].map((o, i) => <button key={o} onClick={() => { setLevel3Choice(i); if (i === 1) completeLevel(3); }} className={`text-left p-4 rounded-2xl border-[3px] font-bold ${level3Choice === i ? (i === 1 ? "border-green-500 bg-green-50" : "border-red-400 bg-red-50") : "border-slate-200"}`}>{LETTERS[i]}. {o}</button>)}</div>
+              {level3Choice !== null && <div className={`mt-4 p-4 rounded-2xl font-bold ${level3Choice === 1 ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"}`}>{level3Choice === 1 ? "🎉 Hebat! Jawaban B mencakup seluruh isi paragraf." : "Coba lagi! Pilihan lain hanya membahas sebagian isi paragraf."}</div>}
+            </div>}
+
+            <div className="flex justify-between mt-5"><button disabled={level === 1} onClick={() => setLevel(level - 1)} className="bg-white px-4 py-3 rounded-full font-extrabold border-2 border-slate-200 disabled:opacity-40 btn-press flex items-center gap-1"><ArrowLeft size={18} /> Kembali</button>{level < 3 ? <button onClick={() => setLevel(level + 1)} className="bg-[#2563eb] text-white px-5 py-3 rounded-full font-extrabold btn-press flex items-center gap-1">Lanjut <ArrowRight size={18} /></button> : <button onClick={() => { resetQuiz(); go("latihan"); }} className="bg-[#fb923c] text-white px-5 py-3 rounded-full font-extrabold btn-press">Mulai Latihan →</button>}</div>
+          </section>
+        )}
+
+        {view === "latihan" && (
+          <section className="pt-4 anim-pop">
+            <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-[clamp(1.8rem,5vw,2.8rem)] font-extrabold">✏️ Latihan Soal</h1><p className="font-bold text-slate-500">Baca paragrafnya, lalu pilih ide pokok yang paling tepat.</p></div><div className="flex items-center gap-2"><button onClick={() => setTimerOn(!timerOn)} className={`flex items-center gap-2 px-4 py-2 rounded-full font-extrabold ${timerOn ? "bg-red-100 text-red-700" : "bg-slate-100"}`}><Clock size={18} /> {timerOn ? `${mm}:${ss}` : "Timer Nonaktif"}</button><span className="bg-[#facc15] px-3 py-2 rounded-full font-extrabold text-sm">{answers.filter(a => a !== null).length}/10 dijawab</span></div></div>
+            <div className="flex flex-wrap gap-2 mt-4">{QUESTIONS.map((_, i) => <button key={i} onClick={() => setCurrent(i)} className={`w-10 h-10 rounded-xl font-extrabold ${current === i ? "bg-[#2563eb] text-white ring-4 ring-yellow-300" : answers[i] !== null ? "bg-green-200 text-green-800" : "bg-white border-2 border-slate-200"} ${marked[i] ? "outline outline-2 outline-orange-500" : ""}`}>{i + 1}</button>)}</div>
+            <div className="bg-white rounded-[24px] p-5 sm:p-7 mt-4 border-2 border-blue-100">
+              <div className="flex flex-wrap justify-between gap-2"><span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm font-extrabold">Soal {current + 1} dari 10</span><span className="bg-orange-100 text-orange-700 px-3 py-1 rounded-full text-sm font-extrabold">{QUESTIONS[current].theme}</span></div>
+              <p className="mt-5 text-lg sm:text-xl font-bold leading-relaxed bg-[#fff8e7] rounded-2xl p-4 sm:p-5 [overflow-wrap:anywhere]">{QUESTIONS[current].paragraph}</p>
+              <p className="font-extrabold mt-5">Ide pokok paragraf tersebut adalah...</p>
+              <div className="grid gap-2 mt-3">{QUESTIONS[current].options.map((o, i) => <button key={o} onClick={() => chooseAnswer(i)} className={`text-left p-4 rounded-2xl border-[3px] font-bold flex gap-3 ${answers[current] === i ? "border-[#2563eb] bg-blue-50" : "border-slate-200"}`}><span className={`w-8 h-8 shrink-0 grid place-items-center rounded-full ${answers[current] === i ? "bg-[#2563eb] text-white" : "bg-slate-100"}`}>{LETTERS[i]}</span><span className="[overflow-wrap:anywhere]">{o}</span></button>)}</div>
+              <button onClick={() => { const n = [...marked]; n[current] = !n[current]; setMarked(n); }} className={`mt-4 flex items-center gap-2 px-4 py-2 rounded-full font-extrabold ${marked[current] ? "bg-orange-500 text-white" : "bg-slate-100"}`}><Flag size={16} /> {marked[current] ? "Tandai: Sudah ditandai" : "Tandai soal ini"}</button>
+            </div>
+            <div className="flex justify-between items-center mt-4"><button disabled={current === 0} onClick={() => setCurrent(current - 1)} className="bg-white px-4 py-3 rounded-full font-extrabold border-2 disabled:opacity-40 btn-press flex items-center gap-1"><ArrowLeft size={18} /> Sebelumnya</button>{current < 9 ? <button onClick={() => setCurrent(current + 1)} className="bg-[#2563eb] text-white px-5 py-3 rounded-full font-extrabold btn-press flex items-center gap-1">Berikutnya <ArrowRight size={18} /></button> : <button onClick={finishQuiz} className="bg-green-500 text-white px-6 py-3 rounded-full font-extrabold btn-press shadow-[0_5px_0_#15803d]">Selesai & Lihat Nilai ✓</button>}</div>
+          </section>
+        )}
+
+        {view === "hasil" && (
+          <section className="pt-5 anim-pop relative">
+            {finalScore >= 80 && <div aria-hidden="true">{Array.from({ length: 28 }).map((_, i) => <span key={i} className="confetti" style={{ left: `${(i * 37) % 100}%`, background: ["#facc15", "#fb923c", "#2563eb", "#22c55e", "#f472b6"][i % 5], animationDelay: `${(i % 7) * 0.18}s` }} />)}</div>}
+            <div className="bg-white rounded-[28px] p-5 sm:p-8 border-4 border-[#facc15] text-center">
+              <div className="text-6xl bounce-soft">{finalScore >= 80 ? "🏆" : finalScore >= 60 ? "🌟" : "💪"}</div>
+              <h1 className="text-[clamp(1.9rem,5vw,3rem)] font-extrabold mt-2">Nilai Kamu: {finalScore}</h1>
+              <p className="font-bold text-slate-500 text-lg">{finalScore >= 80 ? "Luar biasa! Kamu sudah menguasai ide pokok!" : finalScore >= 60 ? "Hebat! Sedikit lagi menuju sempurna." : "Tetap semangat! Coba pelajari contohnya lagi, ya."}</p>
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-lg mx-auto mt-5">{[{ l: "Benar", v: `${score}` }, { l: "Salah", v: `${10 - score}` }, { l: "Soal", v: "10" }].map(x => <div key={x.l} className="bg-[#fff8e7] rounded-2xl p-3 border-2 border-yellow-200"><div className="display text-3xl font-extrabold">{x.v}</div><div className="font-extrabold text-slate-500">{x.l}</div></div>)}</div>
+              <p className="mt-4 font-bold text-sm text-slate-500">{saving ? "Menyimpan nilai..." : saveMessage}</p>
+              <div className="flex flex-wrap justify-center gap-2 mt-4"><button onClick={() => { resetQuiz(); go("latihan"); }} className="bg-[#2563eb] text-white px-5 py-3 rounded-full font-extrabold btn-press">Ulangi Latihan</button><button onClick={() => setShowReview(!showReview)} className="bg-[#facc15] px-5 py-3 rounded-full font-extrabold btn-press">{showReview ? "Sembunyikan" : "Lihat"} Pembahasan</button><button onClick={() => { setAdminOpen(true); }} className="bg-white border-2 px-5 py-3 rounded-full font-extrabold btn-press">Lihat Nilai Kelas</button></div>
+            </div>
+            {showReview && <div className="mt-4 space-y-3">{QUESTIONS.map((q, i) => <article key={i} className="bg-white rounded-2xl p-4 border-2 border-slate-100"><div className="flex justify-between gap-2"><b>Soal {i + 1} • {q.theme}</b><span className={`px-2 py-1 rounded-full text-xs font-extrabold ${answers[i] === q.answer ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>{answers[i] === q.answer ? "Benar" : "Belum tepat"}</span></div><p className="text-slate-600 font-bold mt-2 [overflow-wrap:anywhere]">{q.paragraph}</p><p className="mt-2 font-bold">Jawaban benar: <span className="text-green-700">{LETTERS[q.answer]}. {q.options[q.answer]}</span>{answers[i] !== null && answers[i] !== q.answer ? <span className="text-red-600"> • Jawabanmu: {LETTERS[answers[i]!]}. {q.options[answers[i]!]}</span> : ""}</p></article>)}</div>}
+          </section>
+        )}
+
+        {view === "admin" && (
+          <section className="pt-4 anim-pop">
+            <div className="flex flex-wrap justify-between gap-3 items-end"><div><h1 className="text-[clamp(1.8rem,5vw,2.8rem)] font-extrabold">👩‍🏫 Nilai Seluruh Siswa</h1><p className="font-bold text-slate-500">Data tersimpan dan tetap ada setelah halaman dimuat ulang.</p></div><button onClick={loadAdmin} className="bg-white border-2 px-4 py-2 rounded-full font-extrabold btn-press">Muat Ulang</button></div>
+            <div className="mt-4 flex flex-wrap items-center gap-2 bg-[#fff8e7] border-2 border-yellow-200 rounded-2xl px-4 py-3"><span className="text-lg">✨</span><p className="text-sm sm:text-base font-extrabold text-[#172554] [overflow-wrap:anywhere]">Peneliti: <span className="text-[#ea580c]">Mutiara Zahra Kharunnisa</span></p><span className="text-xs sm:text-sm font-bold text-slate-500">E-LKPD Interaktif Berbasis Contoh Bertahap — Menentukan Ide Pokok Kelas V SD</span></div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5">{[{ e: "👥", l: "Jumlah Siswa", v: stats.count }, { e: "📊", l: "Rata-rata Kelas", v: stats.avg }, { e: "🏆", l: "Nilai Tertinggi", v: stats.max }, { e: "📉", l: "Nilai Terendah", v: stats.min }].map(x => <div key={x.l} className="bg-white rounded-2xl p-4 border-2 border-blue-100"><span className="text-3xl">{x.e}</span><div className="display text-3xl font-extrabold mt-1">{x.v}</div><div className="font-bold text-slate-500 text-sm">{x.l}</div></div>)}</div>
+            <div className="bg-white rounded-[24px] p-4 sm:p-5 mt-4 border-2 border-slate-100">
+              <div className="grid md:grid-cols-[1fr_180px_180px_auto] gap-2"><label className="flex items-center gap-2 border-2 border-slate-200 rounded-xl px-3"><Search size={18} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama siswa..." className="w-full py-2.5 font-bold border-0 focus:shadow-none" /></label><select value={filterKelas} onChange={e => setFilterKelas(e.target.value)} className="border-2 border-slate-200 rounded-xl px-3 py-2.5 font-bold bg-white"><option>Semua</option><option>V-A</option><option>V-B</option><option>V-C</option><option>V-D</option><option>Lainnya</option></select><select value={sortBy} onChange={e => setSortBy(e.target.value as any)} className="border-2 border-slate-200 rounded-xl px-3 py-2.5 font-bold bg-white"><option value="score">Skor tertinggi</option><option value="newest">Terbaru</option><option value="name">Nama A–Z</option></select><button onClick={exportCSV} disabled={!filtered.length} className="bg-green-500 text-white px-4 py-2.5 rounded-xl font-extrabold flex items-center justify-center gap-2 disabled:opacity-40 btn-press"><Download size={17} /> Ekspor CSV</button></div>
+              <div className="flex justify-end mt-3"><button onClick={() => setDeleteAll(true)} disabled={!records.length} className="text-red-600 font-extrabold text-sm flex items-center gap-1 disabled:opacity-40"><Trash2 size={16} /> Hapus Semua Data</button></div>
+              {adminLoading && <p className="font-bold text-slate-500 py-8 text-center">Memuat data...</p>}
+              {adminError && <p className="font-bold text-red-600 py-4 text-center">{adminError}</p>}
+              {!adminLoading && !adminError && filtered.length === 0 && <p className="py-8 text-center font-bold text-slate-500">Belum ada nilai. Selesaikan latihan untuk melihat datanya di sini.</p>}
+              {!adminLoading && filtered.length > 0 && <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="text-slate-500 border-b-2"><th className="py-3 px-2">Nama</th><th>Kelas</th><th>Sekolah</th><th>Skor</th><th>Benar</th><th>Tanggal</th><th>Aksi</th></tr></thead><tbody>{filtered.map(r => <tr key={r.id} className="border-b font-bold"><td className="py-3 px-2"><span className="[overflow-wrap:anywhere]">{r.value.name}</span><div className="text-xs text-slate-400">Absen {r.value.absen || "-"}</div></td><td>{r.value.kelas}</td><td className="[overflow-wrap:anywhere]">{r.value.school || "-"}</td><td><span className={`px-2 py-1 rounded-full ${r.value.score >= 80 ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"}`}>{r.value.score}</span></td><td>{r.value.correct}/10</td><td className="text-xs text-slate-500">{r.value.dateLabel}</td><td><button onClick={() => setDeleteId(r.id)} className="text-red-500 p-2" aria-label={`Hapus nilai ${r.value.name}`}><Trash2 size={18} /></button></td></tr>)}</tbody></table></div>}
+            </div>
+          </section>
+        )}
+      </main>
+
+      <footer className="bg-white border-t-2 border-yellow-200 py-5 text-center px-3"><p className="font-extrabold text-blue-700 flex items-center justify-center gap-2"><Sparkles size={18} /> E-LKPD Interaktif • Menentukan Ide Pokok • Kelas V SD</p><p className="font-bold text-slate-600 text-sm mt-2 [overflow-wrap:anywhere]">Peneliti: Mutiara Zahra Kharunnisa | E-LKPD Interaktif Berbasis Contoh Bertahap - Menentukan Ide Pokok Kelas V SD</p><p className="text-xs font-bold text-slate-400 mt-1">Belajar bertahap, berani mencoba, dan bangga dengan prosesmu.</p></footer>
+
+      {adminOpen && <div className="fixed inset-0 overflow-y-auto bg-black/50 z-50 pt-[max(1rem,var(--safe-area-inset-top))] pb-6 px-4"><div className="min-h-full flex items-center justify-center"><div className="bg-white w-full max-w-md rounded-[24px] p-6 shadow-2xl anim-pop"><div className="flex justify-between"><span className="text-4xl">🔐</span><button onClick={() => setAdminOpen(false)} className="p-2" aria-label="Tutup"><X /></button></div><h2 className="text-2xl font-extrabold mt-3">Masuk Admin</h2><p className="font-bold text-slate-500">Masukkan PIN untuk melihat nilai seluruh siswa.</p><label className="block font-extrabold mt-5">PIN Admin</label><div className="relative mt-1"><input type={pinVisible ? "text" : "password"} inputMode="numeric" value={pin} onChange={e => setPin(e.target.value)} onKeyDown={e => e.key === "Enter" && checkPin()} placeholder="••••" className="w-full border-[3px] border-blue-100 rounded-2xl px-4 py-3 font-extrabold text-xl tracking-[0.4em]" /><button onClick={() => setPinVisible(!pinVisible)} className="absolute right-3 top-3 text-slate-400" aria-label="Tampilkan PIN">{pinVisible ? <EyeOff /> : <Eye />}</button></div>{pinError && <p className="text-red-600 font-bold mt-2 text-sm">{pinError}</p>}<button onClick={checkPin} className="mt-4 w-full bg-[#2563eb] text-white py-3 rounded-2xl font-extrabold btn-press">Buka Nilai Kelas</button><p className="text-center text-xs font-bold text-slate-400 mt-3">PIN demo untuk guru: 1234</p></div></div></div>}
+
+      {(deleteId || deleteAll) && <div className="fixed inset-0 overflow-y-auto bg-black/50 z-50 pt-[max(1rem,var(--safe-area-inset-top))] pb-6 px-4"><div className="min-h-full flex items-center justify-center"><div className="bg-white w-full max-w-md rounded-[24px] p-6 anim-pop"><div className="text-4xl">🗑️</div><h2 className="text-2xl font-extrabold mt-2">{deleteAll ? "Hapus semua data nilai?" : "Hapus nilai siswa ini?"}</h2><p className="font-bold text-slate-500 mt-1">Tindakan ini tidak bisa dibatalkan.</p><div className="grid grid-cols-2 gap-2 mt-5"><button onClick={() => { setDeleteId(null); setDeleteAll(false); }} className="bg-slate-100 py-3 rounded-full font-extrabold">Batal</button><button disabled={deleting} onClick={() => deleteAll ? removeAll() : deleteId && removeOne(deleteId)} className="bg-red-500 text-white py-3 rounded-full font-extrabold disabled:opacity-50">{deleting ? "Menghapus..." : "Ya, Hapus"}</button></div></div></div></div>}
+    </div>
+  );
+}
